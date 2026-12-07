@@ -115,6 +115,10 @@ Phase 2 增量迁移详见 [`supabase/migrations/0002_realtime_and_indexes.sql`]
 - 为 `public.comments` 开启 `REPLICA IDENTITY FULL` 并幂等加入 `supabase_realtime` Publication，使评论的新增/更新/删除均可按 `post_id` 实时推送。
 - 新增 `comments_created_at_idx`、`profiles_created_at_idx`、`posts_category_pinned_created_idx`、`posts_title_lower_idx` 与全文搜索 GIN 索引 `posts_search_tsv_idx`，优化分页、活跃成员统计与关键词搜索性能。
 
+Phase 3 管理后台安全迁移详见 [`supabase/migrations/0003_admin_rls_policies.sql`](./supabase/migrations/0003_admin_rls_policies.sql)：
+- 新增 `public.is_admin()` 辅助函数与 `profiles_prevent_role_escalation` 触发器，禁止普通用户通过客户端直接篡改自己的 `role` 字段。
+- 为 `admin` 角色开放跨用户管理 `posts`、`comments`、`categories`、`profiles` 的 RLS 策略；同时 `/admin` 后台优先使用服务端专用 `SUPABASE_SERVICE_ROLE_KEY`（受签名 `HttpOnly` Cookie 保护）执行全表管理操作。
+
 ---
 
 ## 5. 分阶段迭代路线图（Roadmap）
@@ -128,7 +132,7 @@ Phase 2 增量迁移详见 [`supabase/migrations/0002_realtime_and_indexes.sql`]
 - [x] `/setup` 在线连通性检测页面（检测环境变量与数据表是否就绪）
 - [x] 关联 GitHub 远程仓库并推送代码（`chenpybara2333/webonline`）
 - [x] 连接 Supabase 项目并在 SQL Editor 执行 `0001_initial_schema.sql`（5 张表、默认版块与 RLS 写入拦截已实时验收通过）
-- [ ] 在 Vercel 导入 GitHub 仓库并配置环境变量完成首次上线
+- [x] 在 Vercel 导入 GitHub 仓库并配置环境变量完成首次上线
 
 ### Phase 2：社区体验增强（已完成核心功能）
 - [x] 零依赖 XSS 安全 Markdown 渲染（`MarkdownContent.tsx`）与发帖编辑器快捷工具栏、字数统计、实时预览
@@ -139,9 +143,9 @@ Phase 2 增量迁移详见 [`supabase/migrations/0002_realtime_and_indexes.sql`]
 - [ ] 独立站内通知表与 `@提及` 未读提醒（后续扩展）
 
 ### Phase 3：多媒体与权限体系
+- [x] 管理员后台（`/admin` 与 `/admin/login`，HMAC-SHA256 签名 `HttpOnly` Cookie 会话，支持数据概览、帖子置顶/删除、评论删除、版块新建/删除、成员角色 `member`/`moderator`/`admin` 切换与 `0003_admin_rls_policies.sql` 防提权迁移）
 - [ ] Supabase Storage 头像上传与帖子图片上传（含 Storage RLS Bucket Policy）
 - [ ] 第三方 OAuth 登录（GitHub 一键登录）
-- [ ] 角色权限（`member` / `moderator` / `admin`）与帖子置顶/隐藏管理后台
 
 ### Phase 4：生产级工程化
 - [ ] Supabase CLI 本地开发与自动类型生成（`supabase gen types typescript`）

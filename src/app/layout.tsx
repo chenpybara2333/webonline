@@ -56,6 +56,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/posts/new" className="hover:text-indigo-600 dark:hover:text-indigo-400">
                 发布讨论
               </Link>
+              <Link href="/admin" className="hover:text-indigo-600 dark:hover:text-indigo-400">
+                管理后台
+              </Link>
             </div>
           </div>
         </footer>

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import {
   MessageSquareText,
   PenSquare,
+  ShieldCheck,
   SlidersHorizontal,
   LogOut,
   User as UserIcon,
@@ -113,6 +114,13 @@ export function Navbar() {
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               配置向导
+            </Link>
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              管理后台
             </Link>
           </nav>
         </div>

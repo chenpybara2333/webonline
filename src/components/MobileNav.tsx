@@ -9,6 +9,7 @@ import {
   MessageSquareText,
   SlidersHorizontal,
   PenSquare,
+  ShieldCheck,
   User,
 } from "lucide-react";
 
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/setup", label: "配置向导", icon: SlidersHorizontal },
   { href: "/posts/new", label: "发布新帖", icon: PenSquare },
   { href: "/profile", label: "个人中心", icon: User },
+  { href: "/admin", label: "管理后台", icon: ShieldCheck },
 ] as const;
 
 export function MobileNav() {
