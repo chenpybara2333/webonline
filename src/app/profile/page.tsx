@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { Calendar, Mail, PenSquare } from "lucide-react";
+import { Calendar, Mail, MessageSquare, PenSquare } from "lucide-react";
 import {
+  getCommentsByAuthor,
   getCurrentUserWithProfile,
   getPostsByAuthor,
 } from "@/lib/forum/queries";
 import { formatFullDateTime } from "@/lib/forum/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { ProfileEditForm } from "@/components/ProfileEditForm";
+import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { PostCard } from "@/components/PostCard";
+import { RelativeTime } from "@/components/RelativeTime";
 
 export const metadata: Metadata = {
   title: "个人中心",
@@ -35,7 +38,10 @@ async function ProfileContent() {
     );
   }
 
-  const myPosts = await getPostsByAuthor(user.id, user.id);
+  const [myPosts, myComments] = await Promise.all([
+    getPostsByAuthor(user.id, user.id),
+    getCommentsByAuthor(user.id),
+  ]);
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -71,6 +77,13 @@ async function ProfileContent() {
         <ProfileEditForm profile={profile} />
       </section>
 
+      <section className="rounded-2xl border border-zinc-200/90 bg-white p-6 sm:p-8 dark:border-zinc-800 dark:bg-zinc-900/80">
+        <h2 className="mb-5 text-base font-semibold text-zinc-950 dark:text-zinc-50">
+          账号安全 · 修改登录密码
+        </h2>
+        <ChangePasswordForm />
+      </section>
+
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
@@ -93,6 +106,39 @@ async function ProfileContent() {
           <div className="space-y-3.5">
             {myPosts.map((post) => (
               <PostCard key={post.id} post={post} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+          <MessageSquare className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          我发表的评论 ({myComments.length})
+        </h2>
+
+        {myComments.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
+            你还没有发表过评论。
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200/90 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/80">
+            {myComments.map((item) => (
+              <div key={item.id} className="p-4">
+                <p className="line-clamp-2 whitespace-pre-wrap text-sm text-zinc-800 dark:text-zinc-200">
+                  {item.content}
+                </p>
+                <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  回复于{" "}
+                  <Link
+                    href={`/posts/${item.post_id}`}
+                    className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                  >
+                    {item.post_title}
+                  </Link>{" "}
+                  · <RelativeTime date={item.created_at} />
+                </p>
+              </div>
             ))}
           </div>
         )}

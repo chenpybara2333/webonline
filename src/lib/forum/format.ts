@@ -93,3 +93,18 @@ export function createExcerpt(content: string, maxLength = 150): string {
   if (normalized.length <= maxLength) return normalized;
   return `${normalized.slice(0, maxLength)}…`;
 }
+
+/**
+ * 估算中英文混排内容的阅读时长（分钟）。
+ */
+export function estimateReadingMinutes(content: string): number {
+  const trimmed = content.trim();
+  if (!trimmed) return 1;
+  const cjkCount = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  const nonCjkWords = trimmed
+    .replace(/[\u4e00-\u9fff]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const minutes = cjkCount / 320 + nonCjkWords / 200;
+  return Math.max(1, Math.ceil(minutes));
+}

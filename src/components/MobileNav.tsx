@@ -13,15 +13,27 @@ import {
   User,
 } from "lucide-react";
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { href: "/", label: "全部讨论", icon: MessageSquareText },
   { href: "/setup", label: "配置向导", icon: SlidersHorizontal },
   { href: "/posts/new", label: "发布新帖", icon: PenSquare },
   { href: "/profile", label: "个人中心", icon: User },
-  { href: "/admin", label: "管理后台", icon: ShieldCheck },
 ] as const;
 
-export function MobileNav() {
+const ADMIN_NAV_ITEM = {
+  href: "/admin",
+  label: "管理后台",
+  icon: ShieldCheck,
+} as const;
+
+interface MobileNavProps {
+  showAdmin?: boolean;
+}
+
+export function MobileNav({ showAdmin = false }: MobileNavProps) {
+  const navItems = showAdmin
+    ? [...BASE_NAV_ITEMS, ADMIN_NAV_ITEM]
+    : [...BASE_NAV_ITEMS];
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -85,7 +97,7 @@ export function MobileNav() {
           className="absolute right-0 top-full z-40 mt-2 w-52 origin-top-right rounded-xl border border-zinc-200/90 bg-white/95 p-1.5 shadow-lg backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95"
         >
           <ul className="space-y-0.5">
-            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            {navItems.map(({ href, label, icon: Icon }) => {
               const active = isActiveRoute(href);
               return (
                 <li key={href}>

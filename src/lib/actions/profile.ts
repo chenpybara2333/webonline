@@ -78,3 +78,51 @@ export async function updateProfileAction(
   revalidatePath("/profile");
   return { success: "个人资料已更新！" };
 }
+
+const passwordSchema = z
+  .object({
+    newPassword: z
+      .string()
+      .min(6, "新密码至少需要 6 个字符")
+      .max(72, "新密码不能超过 72 个字符"),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "两次输入的新密码不一致",
+  });
+
+export async function updatePasswordAction(
+  _prevState: ProfileActionState,
+  formData: FormData
+): Promise<ProfileActionState> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { error: "尚未连接 Supabase。" };
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "请先登录。" };
+  }
+
+  const parsed = passwordSchema.safeParse({
+    newPassword: formData.get("newPassword"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "密码格式不正确" };
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: parsed.data.newPassword,
+  });
+
+  if (error) {
+    return { error: `修改密码失败：${error.message}` };
+  }
+
+  return { success: "登录密码已更新！" };
+}

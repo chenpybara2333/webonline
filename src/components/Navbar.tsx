@@ -9,10 +9,33 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { getCurrentUserWithProfile } from "@/lib/forum/queries";
+import { getAdminSession } from "@/lib/admin/auth";
 import { signOutAction } from "@/lib/actions/auth";
 import { Avatar } from "./Avatar";
 import { ThemeToggle } from "./ThemeToggle";
 import { MobileNav } from "./MobileNav";
+
+async function NavbarAdminLink() {
+  const adminSession = await getAdminSession();
+  if (!adminSession) {
+    return null;
+  }
+
+  return (
+    <Link
+      href="/admin"
+      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700 transition hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300 dark:hover:bg-indigo-950"
+    >
+      <ShieldCheck className="h-3.5 w-3.5" />
+      管理后台
+    </Link>
+  );
+}
+
+async function NavbarMobileNav() {
+  const adminSession = await getAdminSession();
+  return <MobileNav showAdmin={Boolean(adminSession)} />;
+}
 
 async function NavbarAuth() {
   const { user, profile } = await getCurrentUserWithProfile();
@@ -115,13 +138,9 @@ export function Navbar() {
               <SlidersHorizontal className="h-3.5 w-3.5" />
               配置向导
             </Link>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              管理后台
-            </Link>
+            <Suspense fallback={null}>
+              <NavbarAdminLink />
+            </Suspense>
           </nav>
         </div>
 
@@ -131,7 +150,7 @@ export function Navbar() {
             <NavbarAuth />
           </Suspense>
           <Suspense fallback={<div className="h-9 w-9 md:hidden" aria-hidden="true" />}>
-            <MobileNav />
+            <NavbarMobileNav />
           </Suspense>
         </div>
       </div>

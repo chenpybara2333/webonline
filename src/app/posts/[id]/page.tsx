@@ -8,6 +8,7 @@ import {
   getPostWithComments,
 } from "@/lib/forum/queries";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { estimateReadingMinutes } from "@/lib/forum/format";
 import { Avatar } from "@/components/Avatar";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { LikeButton } from "@/components/LikeButton";
@@ -92,6 +93,8 @@ async function PostDetailContent({
                 <span>
                   发布于 <RelativeTime date={post.created_at} />
                 </span>
+                <span>·</span>
+                <span>约 {estimateReadingMinutes(post.content)} 分钟阅读</span>
                 {isEdited && (
                   <>
                     <span>·</span>

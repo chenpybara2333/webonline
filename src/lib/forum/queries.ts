@@ -841,3 +841,61 @@ export async function runSetupDiagnostics(): Promise<SetupDiagnostics> {
     currentUserEmail: userRes.data.user?.email ?? null,
   };
 }
+
+export interface AuthorCommentSummary {
+  id: string;
+  post_id: string;
+  post_title: string;
+  content: string;
+  created_at: string;
+}
+
+export async function getCommentsByAuthor(
+  authorId: string
+): Promise<AuthorCommentSummary[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    const postTitles = new Map(DEMO_POSTS.map((p) => [p.id, p.title]));
+    return Object.values(DEMO_COMMENTS)
+      .flat()
+      .filter((c) => c.author_id === authorId)
+      .map((c) => ({
+        id: c.id,
+        post_id: c.post_id,
+        post_title: postTitles.get(c.post_id) ?? "演示帖子",
+        content: c.content,
+        created_at: c.created_at,
+      }));
+  }
+
+  const { data } = await supabase
+    .from("comments")
+    .select(
+      `
+      id,
+      post_id,
+      content,
+      created_at,
+      post:posts!comments_post_id_fkey(title)
+      `
+    )
+    .eq("author_id", authorId)
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  return (
+    (data ?? []) as unknown as {
+      id: string;
+      post_id: string;
+      content: string;
+      created_at: string;
+      post: { title: string } | { title: string }[] | null;
+    }[]
+  ).map((row) => ({
+    id: row.id,
+    post_id: row.post_id,
+    post_title: unwrapOne(row.post)?.title ?? "已删除帖子",
+    content: row.content,
+    created_at: row.created_at,
+  }));
+}

@@ -205,6 +205,36 @@ async function ForumFeedContent({
           ))}
         </div>
 
+        {/* 当前版块简介条 */}
+        {(() => {
+          const selectedCat =
+            activeCategory !== "all"
+              ? categories.find((cat) => cat.slug === activeCategory)
+              : null;
+          if (!selectedCat) return null;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200/70 bg-indigo-50/50 px-4 py-3 dark:border-indigo-900/50 dark:bg-indigo-950/25">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-indigo-950 dark:text-indigo-200">
+                  {selectedCat.name}
+                </p>
+                {selectedCat.description && (
+                  <p className="mt-0.5 text-xs text-indigo-800/80 dark:text-indigo-300/80">
+                    {selectedCat.description}
+                  </p>
+                )}
+              </div>
+              <Link
+                href={`/posts/new?category=${selectedCat.slug}`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-indigo-500"
+              >
+                <PenSquare className="h-3.5 w-3.5" />
+                在此版块发帖
+              </Link>
+            </div>
+          );
+        })()}
+
         {/* 数据库表未初始化提示 */}
         {error && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">

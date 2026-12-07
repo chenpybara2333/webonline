@@ -14,14 +14,17 @@ import {
   LayoutDashboard,
   LogOut,
   MessageSquare,
+  Pencil,
   Pin,
   PinOff,
   Plus,
   RefreshCw,
+  Save,
   Search,
   ShieldCheck,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import type {
   AdminCategoryItem,
@@ -36,7 +39,9 @@ import {
   adminDeleteCommentAction,
   adminDeletePostAction,
   adminLogoutAction,
+  adminMovePostCategoryAction,
   adminTogglePinPostAction,
+  adminUpdateCategoryAction,
   adminUpdateMemberRoleAction,
   type AdminActionResult,
 } from "@/lib/actions/admin";
@@ -84,6 +89,12 @@ export function AdminDashboardClient({
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [isRefreshing, startRefresh] = useTransition();
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
+  const [editingCatId, setEditingCatId] = useState<number | null>(null);
+  const [catEditDraft, setCatEditDraft] = useState<{
+    name: string;
+    description: string;
+    sortOrder: number;
+  }>({ name: "", description: "", sortOrder: 0 });
 
   const [catFormState, catFormAction, catFormPending] = useActionState<
     AdminActionResult,
@@ -154,6 +165,11 @@ export function AdminDashboardClient({
     setTab(nextTab);
     setSearch("");
     setConfirmDeleteKey(null);
+    setEditingCatId(null);
+    if (typeof window !== "undefined") {
+      const url = nextTab === "overview" ? "/admin" : `/admin?tab=${nextTab}`;
+      window.history.replaceState(null, "", url);
+    }
   }
 
   const tabs: { id: AdminTab; label: string; count?: number; icon: typeof LayoutDashboard }[] = [
@@ -520,7 +536,30 @@ export function AdminDashboardClient({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex flex-wrap shrink-0 items-center gap-2">
+                      {data.categories.length > 1 && (
+                        <select
+                          aria-label={`修改帖子「${post.title}」的所属版块`}
+                          value={post.category_id}
+                          disabled={pendingKey === `post-cat-${post.id}`}
+                          onChange={(e) => {
+                            const nextCatId = Number(e.target.value);
+                            if (nextCatId && nextCatId !== post.category_id) {
+                              void runAction(`post-cat-${post.id}`, () =>
+                                adminMovePostCategoryAction(post.id, nextCatId)
+                              );
+                            }
+                          }}
+                          className="rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                        >
+                          {data.categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
                       <button
                         type="button"
                         disabled={pendingKey === pinKey}
@@ -759,6 +798,91 @@ export function AdminDashboardClient({
             <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.categories.map((cat: AdminCategoryItem) => {
                 const delKey = `cat-del-${cat.id}`;
+                const saveKey = `cat-save-${cat.id}`;
+                const isEditing = editingCatId === cat.id;
+
+                if (isEditing) {
+                  return (
+                    <div key={cat.id} className="space-y-3 bg-slate-50/70 p-4 dark:bg-zinc-950/60">
+                      <div className="grid gap-3 sm:grid-cols-[1fr_100px]">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                            版块名称
+                          </label>
+                          <input
+                            type="text"
+                            value={catEditDraft.name}
+                            maxLength={30}
+                            onChange={(e) =>
+                              setCatEditDraft((prev) => ({ ...prev, name: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                            排序
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={999}
+                            value={catEditDraft.sortOrder}
+                            onChange={(e) =>
+                              setCatEditDraft((prev) => ({
+                                ...prev,
+                                sortOrder: Number(e.target.value) || 0,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                          版块简介
+                        </label>
+                        <input
+                          type="text"
+                          value={catEditDraft.description}
+                          maxLength={160}
+                          onChange={(e) =>
+                            setCatEditDraft((prev) => ({
+                              ...prev,
+                              description: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingCatId(null)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pendingKey === saveKey}
+                          onClick={async () => {
+                            await runAction(saveKey, () =>
+                              adminUpdateCategoryAction(cat.id, catEditDraft)
+                            );
+                            setEditingCatId(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          {pendingKey === saveKey ? "保存中..." : "保存"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={cat.id}
@@ -781,10 +905,26 @@ export function AdminDashboardClient({
                       </p>
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCatId(cat.id);
+                          setCatEditDraft({
+                            name: cat.name,
+                            description: cat.description,
+                            sortOrder: cat.sort_order,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        编辑
+                      </button>
+
                       {cat.postCount > 0 ? (
                         <span className="text-xs text-zinc-400">
-                          含帖子不可直接删除
+                          含帖子不可删
                         </span>
                       ) : confirmDeleteKey === delKey ? (
                         <div className="inline-flex items-center gap-1.5">

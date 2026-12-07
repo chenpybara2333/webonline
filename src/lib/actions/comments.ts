@@ -60,6 +60,42 @@ export async function createCommentAction(
   return { successId: data?.id ?? String(Date.now()) };
 }
 
+export async function updateCommentAction(
+  commentId: string,
+  postId: string,
+  content: string
+): Promise<{ error?: string }> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { error: "演示模式不支持编辑操作。" };
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "请先登录。" };
+  }
+
+  const parsed = commentSchema.safeParse({ content });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "评论校验失败" };
+  }
+
+  const { error } = await supabase
+    .from("comments")
+    .update({ content: parsed.data.content })
+    .eq("id", commentId)
+    .eq("author_id", user.id);
+
+  if (error) {
+    return { error: `更新评论失败：${error.message}` };
+  }
+
+  revalidatePath(`/posts/${postId}`);
+  return {};
+}
+
 export async function deleteCommentAction(
   commentId: string,
   postId: string

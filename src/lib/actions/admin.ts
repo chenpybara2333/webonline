@@ -47,6 +47,16 @@ const categorySchema = z.object({
   sortOrder: z.coerce.number().int().min(0).max(999),
 });
 
+const updateCategorySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "版块名称不能为空")
+    .max(30, "版块名称最多 30 个字符"),
+  description: z.string().trim().max(160, "版块描述最多 160 个字符"),
+  sortOrder: z.coerce.number().int().min(0).max(999),
+});
+
 const memberRoleSchema = z.enum(["member", "moderator", "admin"]);
 
 const RLS_HINT =
@@ -126,11 +136,13 @@ export async function adminLoginAction(
   }
 
   await setAdminSessionCookie(username);
+  revalidatePath("/", "layout");
   redirect("/admin");
 }
 
 export async function adminLogoutAction() {
   await clearAdminSessionCookie();
+  revalidatePath("/", "layout");
   redirect("/admin/login");
 }
 
@@ -243,6 +255,67 @@ export async function adminCreateCategoryAction(
 
   revalidateForumAndAdmin();
   return { success: `版块「${name}」已创建。` };
+}
+
+export async function adminMovePostCategoryAction(
+  postId: string,
+  categoryId: number
+): Promise<AdminActionResult> {
+  const { error: authError, supabase } = await getAuthorizedAdminDb();
+  if (authError || !supabase) {
+    return { error: authError ?? "无权操作" };
+  }
+
+  if (!Number.isInteger(categoryId) || categoryId <= 0) {
+    return { error: "无效的目标版块。" };
+  }
+
+  const { data, error } = await supabase
+    .from("posts")
+    .update({ category_id: categoryId })
+    .eq("id", postId)
+    .select("id");
+
+  if (error || !data || data.length === 0) {
+    return { error: formatWriteError(error, data?.length ?? 0) };
+  }
+
+  revalidateForumAndAdmin();
+  revalidatePath(`/posts/${postId}`);
+  return { success: "帖子所属版块已更新。" };
+}
+
+export async function adminUpdateCategoryAction(
+  categoryId: number,
+  input: { name: string; description: string; sortOrder: number }
+): Promise<AdminActionResult> {
+  const { error: authError, supabase } = await getAuthorizedAdminDb();
+  if (authError || !supabase) {
+    return { error: authError ?? "无权操作" };
+  }
+
+  const parsed = updateCategorySchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "版块参数校验失败" };
+  }
+
+  const { name, description, sortOrder } = parsed.data;
+  const { data, error } = await supabase
+    .from("categories")
+    .update({
+      name,
+      description,
+      sort_order: sortOrder,
+    })
+    .eq("id", categoryId)
+    .select("id");
+
+  if (error || !data || data.length === 0) {
+    return { error: formatWriteError(error, data?.length ?? 0) };
+  }
+
+  revalidateForumAndAdmin();
+  return { success: `版块「${name}」已更新。` };
 }
 
 export async function adminDeleteCategoryAction(

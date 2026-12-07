@@ -12,7 +12,15 @@ export const metadata: Metadata = {
   title: "发布新帖",
 };
 
-async function NewPostContent() {
+interface NewPostSearchParams {
+  category?: string;
+}
+
+async function NewPostContent({
+  searchParamsPromise,
+}: {
+  searchParamsPromise: Promise<NewPostSearchParams>;
+}) {
   if (!isSupabaseConfigured()) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
@@ -32,9 +40,10 @@ async function NewPostContent() {
     );
   }
 
-  const [{ user }, categories] = await Promise.all([
+  const [{ user }, categories, sp] = await Promise.all([
     getCurrentUserWithProfile(),
     getCategories(),
+    searchParamsPromise,
   ]);
 
   if (!user) {
@@ -60,6 +69,10 @@ async function NewPostContent() {
     );
   }
 
+  const preselectedCategory = sp.category
+    ? categories.find((cat) => cat.slug === sp.category)
+    : undefined;
+
   return (
     <div className="rounded-2xl border border-zinc-200/90 bg-white p-6 sm:p-8 dark:border-zinc-800 dark:bg-zinc-900">
       <PostForm
@@ -67,12 +80,21 @@ async function NewPostContent() {
         action={createPostAction}
         submitLabel="发布帖子"
         cancelHref="/"
+        initialValues={
+          preselectedCategory
+            ? { title: "", categoryId: preselectedCategory.id, content: "" }
+            : undefined
+        }
       />
     </div>
   );
 }
 
-export default function NewPostPage() {
+export default function NewPostPage({
+  searchParams,
+}: {
+  searchParams: Promise<NewPostSearchParams>;
+}) {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
@@ -96,7 +118,7 @@ export default function NewPostPage() {
           <div className="h-96 animate-pulse rounded-2xl bg-zinc-200/70 dark:bg-zinc-800/70" />
         }
       >
-        <NewPostContent />
+        <NewPostContent searchParamsPromise={searchParams} />
       </Suspense>
     </div>
   );
