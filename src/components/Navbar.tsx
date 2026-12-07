@@ -10,22 +10,24 @@ import {
 import { getCurrentUserWithProfile } from "@/lib/forum/queries";
 import { signOutAction } from "@/lib/actions/auth";
 import { Avatar } from "./Avatar";
+import { ThemeToggle } from "./ThemeToggle";
+import { MobileNav } from "./MobileNav";
 
 async function NavbarAuth() {
   const { user, profile } = await getCurrentUserWithProfile();
 
   if (!user) {
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         <Link
           href="/login"
-          className="rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 sm:px-3 dark:text-zinc-200 dark:hover:bg-zinc-800"
         >
           登录
         </Link>
         <Link
           href="/register"
-          className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white shadow-xs transition hover:bg-indigo-500"
+          className="whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white shadow-xs transition hover:bg-indigo-500 sm:px-3.5"
         >
           注册账号
         </Link>
@@ -83,7 +85,7 @@ function NavbarAuthFallback() {
 export function Navbar() {
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/85 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/85">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Link
             href="/"
@@ -115,9 +117,15 @@ export function Navbar() {
           </nav>
         </div>
 
-        <Suspense fallback={<NavbarAuthFallback />}>
-          <NavbarAuth />
-        </Suspense>
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <ThemeToggle />
+          <Suspense fallback={<NavbarAuthFallback />}>
+            <NavbarAuth />
+          </Suspense>
+          <Suspense fallback={<div className="h-9 w-9 md:hidden" aria-hidden="true" />}>
+            <MobileNav />
+          </Suspense>
+        </div>
       </div>
     </header>
   );

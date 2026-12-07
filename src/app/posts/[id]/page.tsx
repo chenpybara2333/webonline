@@ -9,9 +9,11 @@ import {
 } from "@/lib/forum/queries";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { Avatar } from "@/components/Avatar";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { LikeButton } from "@/components/LikeButton";
 import { DeletePostButton } from "@/components/DeletePostButton";
 import { CommentSection } from "@/components/CommentSection";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { RelativeTime } from "@/components/RelativeTime";
 
 export const metadata: Metadata = {
@@ -36,6 +38,9 @@ async function PostDetailContent({
 
   const configured = isSupabaseConfigured();
   const isAuthor = Boolean(configured && user && user.id === post.author_id);
+  const isEdited = Boolean(
+    post.updated_at && post.updated_at !== post.created_at
+  );
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -81,9 +86,20 @@ async function PostDetailContent({
               <p className="text-sm font-semibold text-zinc-900 group-hover:text-indigo-600 dark:text-zinc-100 dark:group-hover:text-indigo-400">
                 {post.author.display_name}
               </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                @{post.author.username} · 发布于{" "}
-                <RelativeTime date={post.created_at} />
+              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                <span>@{post.author.username}</span>
+                <span>·</span>
+                <span>
+                  发布于 <RelativeTime date={post.created_at} />
+                </span>
+                {isEdited && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      已编辑 · <RelativeTime date={post.updated_at} />
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </Link>
@@ -102,20 +118,26 @@ async function PostDetailContent({
           )}
         </div>
 
-        <div className="mt-6 whitespace-pre-wrap text-[15px] leading-7 text-zinc-800 dark:text-zinc-200">
-          {post.content}
+        <div className="mt-6">
+          <MarkdownContent
+            content={post.content}
+            className="text-[15px] leading-7"
+          />
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-100 pt-5 dark:border-zinc-800">
-          <LikeButton
-            postId={post.id}
-            initialCount={post.likeCount}
-            initialLiked={post.viewerHasLiked}
-            disabled={!configured || !user}
-            disabledReason={
-              !configured ? "演示模式暂不支持点赞" : "请先登录后再点赞"
-            }
-          />
+          <div className="flex flex-wrap items-start gap-2.5">
+            <LikeButton
+              postId={post.id}
+              initialCount={post.likeCount}
+              initialLiked={post.viewerHasLiked}
+              disabled={!configured || !user}
+              disabledReason={
+                !configured ? "演示模式暂不支持点赞" : "请先登录后再点赞"
+              }
+            />
+            <CopyLinkButton />
+          </div>
           {!user && configured && (
             <Link
               href={`/login?next=/posts/${post.id}`}

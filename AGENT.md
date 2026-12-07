@@ -25,10 +25,10 @@
 | 层级 | 选型 | 职责 |
 | :--- | :--- | :--- |
 | **前端与全栈框架** | Next.js 16.5 (App Router) + React 19 + TypeScript | 页面渲染（SSR/PPR）、表单提交（Server Actions）、路由回调 |
-| **样式系统** | Tailwind CSS v4 + Lucide React | 响应式 UI、亮暗色适配、图标系统 |
+| **样式系统** | Tailwind CSS v4 + Lucide React | 响应式 UI、手动亮/暗色主题切换（`@custom-variant dark`）、移动端导航与图标系统 |
 | **数据校验** | Zod v4 | Server Actions 服务端表单校验 |
 | **身份认证** | Supabase Auth (`@supabase/ssr`) | 邮箱密码注册/登录/登出、Cookie 会话维持 |
-| **数据库** | Supabase PostgreSQL | 持久化用户资料、版块、帖子、评论、点赞，并通过 RLS 控权 |
+| **数据库与实时推送** | Supabase PostgreSQL + Realtime | 持久化用户资料、版块、帖子、评论、点赞，RLS 控权与 Postgres Changes 实时同步 |
 | **托管与 CI/CD** | GitHub + Vercel | 代码版本管理、PR 预览部署、主分支自动发布 |
 
 ### 核心架构原则
@@ -60,27 +60,36 @@ webonline/
 │   └── LEARNING_GUIDE.md             # 结合本仓库源码的 Vercel + Supabase 学习路线
 ├── supabase/
 │   ├── migrations/
-│   │   └── 0001_initial_schema.sql   # 表结构、索引、触发器、RLS 策略与初始版块
-│   └── seed.sql                      # 可选示例数据说明
+│   │   ├── 0001_initial_schema.sql      # 表结构、索引、触发器、RLS 策略与初始版块
+│   │   └── 0002_realtime_and_indexes.sql # 开启 comments Realtime 推送与分页/搜索索引
+│   └── seed.sql                         # 可选示例数据说明
 └── src/
-    ├── proxy.ts                      # Next.js 16 Proxy：刷新 Supabase Auth Cookie
+    ├── proxy.ts                         # Next.js 16 Proxy：刷新 Supabase Auth Cookie
     ├── app/
-    │   ├── layout.tsx                # 根布局（导航栏 + 页脚 + 演示模式提示）
-    │   ├── page.tsx                  # 论坛首页（版块筛选、搜索、排序、帖子列表）
-    │   ├── globals.css               # 全局样式与 Tailwind v4 主题变量
-    │   ├── login/page.tsx            # 登录页
-    │   ├── register/page.tsx         # 注册页（支持昵称/用户名）
-    │   ├── auth/callback/route.ts    # Supabase 邮箱验证回调 Route Handler
+    │   ├── layout.tsx                   # 根布局（防闪烁主题脚本 + 导航栏 + 页脚 + 演示模式提示）
+    │   ├── page.tsx                     # 论坛首页（版块计数筛选、搜索、排序、分页、活跃成员侧栏）
+    │   ├── globals.css                  # 全局样式与 Tailwind v4 亮/暗色主题变量
+    │   ├── login/page.tsx               # 登录页
+    │   ├── register/page.tsx            # 注册页（支持昵称/用户名）
+    │   ├── auth/callback/route.ts       # Supabase 邮箱验证回调 Route Handler
     │   ├── posts/
-    │   │   ├── new/page.tsx          # 发布新帖（需登录）
+    │   │   ├── new/page.tsx             # 发布新帖（需登录，含 Markdown 工具栏与实时预览）
     │   │   └── [id]/
-    │   │       ├── page.tsx          # 帖子详情 + 点赞 + 评论区
-    │   │       └── edit/page.tsx     # 编辑帖子（仅作者）
-    │   ├── profile/page.tsx          # 个人中心（资料编辑 + 我的帖子与评论）
-    │   ├── users/[username]/page.tsx # 用户公开主页
-    │   └── setup/page.tsx            # Supabase & Vercel 配置检测与接入向导
-    ├── components/                   # 复用 UI 组件
-    └── lib/                          # Supabase 客户端、数据访问与 Server Actions
+    │   │       ├── page.tsx             # 帖子详情（Markdown 渲染 + 点赞 + 分享 + Realtime 评论区）
+    │   │       └── edit/page.tsx        # 编辑帖子（仅作者）
+    │   ├── profile/page.tsx             # 个人中心（资料编辑 + 我的帖子与评论）
+    │   ├── users/[username]/page.tsx    # 用户公开主页
+    │   └── setup/page.tsx               # Supabase & Vercel 配置检测与接入向导
+    ├── components/                      # 复用 UI 组件
+    │   ├── Navbar.tsx                   # 顶部导航（含 ThemeToggle、MobileNav 与 Suspense 鉴权）
+    │   ├── ThemeToggle.tsx              # Light/Dark 亮暗色主题切换按钮
+    │   ├── MobileNav.tsx                # 移动端折叠导航菜单
+    │   ├── MarkdownContent.tsx          # 零依赖 XSS 安全 Markdown 渲染器
+    │   ├── Pagination.tsx               # 服务端 URL 驱动分页条
+    │   ├── RealtimeCommentsListener.tsx # Supabase Realtime 评论实时同步监听器
+    │   ├── CopyLinkButton.tsx           # 帖子链接一键复制按钮
+    │   └── ...                          # PostCard、PostForm、CommentSection、LikeButton 等
+    └── lib/                             # Supabase 客户端、数据访问与 Server Actions
 ```
 
 ---
@@ -102,6 +111,10 @@ webonline/
 5. **`public.post_likes`**：帖子点赞（复合主键 `(post_id, user_id)` 防止重复点赞）。
    - RLS：公开可读；仅登录用户可为自己添加/取消点赞（`auth.uid() = user_id`）。
 
+Phase 2 增量迁移详见 [`supabase/migrations/0002_realtime_and_indexes.sql`](./supabase/migrations/0002_realtime_and_indexes.sql)：
+- 为 `public.comments` 开启 `REPLICA IDENTITY FULL` 并幂等加入 `supabase_realtime` Publication，使评论的新增/更新/删除均可按 `post_id` 实时推送。
+- 新增 `comments_created_at_idx`、`profiles_created_at_idx`、`posts_category_pinned_created_idx`、`posts_title_lower_idx` 与全文搜索 GIN 索引 `posts_search_tsv_idx`，优化分页、活跃成员统计与关键词搜索性能。
+
 ---
 
 ## 5. 分阶段迭代路线图（Roadmap）
@@ -117,11 +130,13 @@ webonline/
 - [x] 连接 Supabase 项目并在 SQL Editor 执行 `0001_initial_schema.sql`（5 张表、默认版块与 RLS 写入拦截已实时验收通过）
 - [ ] 在 Vercel 导入 GitHub 仓库并配置环境变量完成首次上线
 
-### Phase 2：社区体验增强（下一步学习推荐）
-- [ ] Markdown 渲染与代码高亮（学习安全渲染与 XSS 防护）
-- [ ] 帖子分页（Cursor 或 Offset 分页）与置顶排序优化
-- [ ] 嵌套回复（楼中楼评论）与 `@提及` 通知表
-- [ ] Supabase Realtime 实时评论推送（学习 WebSocket / Postgres Changes）
+### Phase 2：社区体验增强（已完成核心功能）
+- [x] 零依赖 XSS 安全 Markdown 渲染（`MarkdownContent.tsx`）与发帖编辑器快捷工具栏、字数统计、实时预览
+- [x] 帖子分页（`Pagination.tsx`）、版块帖子计数徽章、置顶排序优化与右侧「活跃成员」卡片
+- [x] Supabase Realtime 实时评论同步（`RealtimeCommentsListener.tsx`）、评论引用回复（`@username`）与分享链接（`CopyLinkButton.tsx`）
+- [x] Light/Dark 手动主题切换（`ThemeToggle.tsx` + 防首屏闪烁脚本）与移动端导航抽屉（`MobileNav.tsx`）
+- [x] 数据库 Realtime Publication 与分页/全文检索索引迁移脚本（`0002_realtime_and_indexes.sql`）
+- [ ] 独立站内通知表与 `@提及` 未读提醒（后续扩展）
 
 ### Phase 3：多媒体与权限体系
 - [ ] Supabase Storage 头像上传与帖子图片上传（含 Storage RLS Bucket Policy）

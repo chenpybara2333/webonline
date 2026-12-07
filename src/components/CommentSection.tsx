@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { AlertCircle, MessageSquare, Send, Trash2 } from "lucide-react";
+import { AlertCircle, MessageSquare, Reply, Send, Trash2 } from "lucide-react";
 import type { PostComment } from "@/lib/forum/types";
 import {
   createCommentAction,
@@ -10,7 +10,11 @@ import {
   type CommentActionState,
 } from "@/lib/actions/comments";
 import { Avatar } from "./Avatar";
+import { MarkdownContent } from "./MarkdownContent";
+import { RealtimeCommentsListener } from "./RealtimeCommentsListener";
 import { RelativeTime } from "./RelativeTime";
+
+const MAX_COMMENT_LENGTH = 3000;
 
 interface CommentSectionProps {
   postId: string;
@@ -51,26 +55,59 @@ export function CommentSection({
   currentUserId,
   supabaseConfigured,
 }: CommentSectionProps) {
-  const boundAction = createCommentAction.bind(null, postId);
+  const [content, setContent] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
   const [state, formAction, isPending] = useActionState<
     CommentActionState,
     FormData
-  >(boundAction, {});
-  const formRef = useRef<HTMLFormElement>(null);
-
-  useEffect(() => {
-    if (state.successId) {
-      formRef.current?.reset();
+  >(async (prevState, formData) => {
+    const result = await createCommentAction(postId, prevState, formData);
+    if (result.successId) {
+      setContent("");
     }
-  }, [state.successId]);
+    return result;
+  }, {});
+
+  const canComment = Boolean(supabaseConfigured && currentUserId);
+
+  function handleReply(comment: PostComment) {
+    const cleaned = comment.content.replace(/\s+/g, " ").trim();
+    const snippet = cleaned.slice(0, 60);
+    const ellipsis = cleaned.length > 60 ? "..." : "";
+    const mention = `@${comment.author.username}`;
+    const quotePrefix = snippet
+      ? `> 引用 ${mention}：${snippet}${ellipsis}\n\n${mention} `
+      : `${mention} `;
+
+    setContent((prev) => {
+      const next =
+        prev.trim().length === 0
+          ? quotePrefix
+          : `${prev.trimEnd()}\n\n${quotePrefix}`;
+      return next.slice(0, MAX_COMMENT_LENGTH);
+    });
+
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    });
+  }
 
   return (
     <section className="mt-8 rounded-2xl border border-zinc-200/90 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900/80">
-      <div className="flex items-center gap-2 border-b border-zinc-100 pb-4 dark:border-zinc-800">
-        <MessageSquare className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-        <h2 className="text-base font-semibold text-zinc-950 dark:text-zinc-50">
-          评论交流 ({comments.length})
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+        <div className="flex items-center gap-2">
+          <MessageSquare className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+          <h2 className="text-base font-semibold text-zinc-950 dark:text-zinc-50">
+            评论交流 ({comments.length})
+          </h2>
+        </div>
+        <RealtimeCommentsListener postId={postId} enabled={supabaseConfigured} />
       </div>
 
       {/* 发表评论表单 */}
@@ -102,7 +139,7 @@ export function CommentSection({
             </div>
           </div>
         ) : (
-          <form ref={formRef} action={formAction} className="space-y-3">
+          <form action={formAction} className="space-y-3">
             {state.error && (
               <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -110,17 +147,34 @@ export function CommentSection({
               </div>
             )}
             <textarea
+              ref={textareaRef}
               name="content"
               rows={3}
               required
-              maxLength={3000}
-              placeholder="写下你的观点、补充或提问..."
+              maxLength={MAX_COMMENT_LENGTH}
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+              placeholder="写下你的观点、补充或提问...（支持 Markdown 语法）"
               className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
             />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3 text-xs text-zinc-400 dark:text-zinc-500">
+                <span>支持 Markdown</span>
+                <span
+                  className={
+                    content.length >= MAX_COMMENT_LENGTH
+                      ? "font-medium text-rose-600 dark:text-rose-400"
+                      : content.length >= MAX_COMMENT_LENGTH - 200
+                        ? "text-amber-600 dark:text-amber-400"
+                        : ""
+                  }
+                >
+                  {content.length} / {MAX_COMMENT_LENGTH}
+                </span>
+              </div>
               <button
                 type="submit"
-                disabled={isPending}
+                disabled={isPending || content.trim().length === 0}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-indigo-500 disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
@@ -157,14 +211,26 @@ export function CommentSection({
                   <RelativeTime date={comment.created_at} />
                 </div>
 
-                {currentUserId && currentUserId === comment.author_id && (
-                  <DeleteCommentButton commentId={comment.id} postId={postId} />
-                )}
+                <div className="flex items-center gap-1">
+                  {canComment && (
+                    <button
+                      type="button"
+                      onClick={() => handleReply(comment)}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-zinc-500 transition hover:bg-indigo-50 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400"
+                    >
+                      <Reply className="h-3.5 w-3.5" />
+                      回复
+                    </button>
+                  )}
+                  {currentUserId && currentUserId === comment.author_id && (
+                    <DeleteCommentButton commentId={comment.id} postId={postId} />
+                  )}
+                </div>
               </div>
 
-              <p className="mt-2.5 whitespace-pre-wrap pl-9 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
-                {comment.content}
-              </p>
+              <div className="mt-2.5 pl-9 text-sm">
+                <MarkdownContent content={comment.content} />
+              </div>
             </div>
           ))
         )}

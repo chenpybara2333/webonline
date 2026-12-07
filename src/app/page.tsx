@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import {
+  Award,
   BookOpen,
   Clock,
   Database,
@@ -12,24 +13,31 @@ import {
   Users,
 } from "lucide-react";
 import {
-  getCategories,
+  getActiveMembers,
+  getCategoriesWithCounts,
   getCommunityStats,
   getCurrentUserWithProfile,
   getPosts,
 } from "@/lib/forum/queries";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { Avatar } from "@/components/Avatar";
+import { Pagination } from "@/components/Pagination";
 import { PostCard } from "@/components/PostCard";
+
+const PAGE_SIZE = 10;
 
 interface HomeSearchParams {
   category?: string;
   q?: string;
   sort?: string;
+  page?: string;
 }
 
 function buildFilterUrl(params: {
   category?: string;
   q?: string;
   sort?: string;
+  page?: number;
 }) {
   const sp = new URLSearchParams();
   if (params.category && params.category !== "all") {
@@ -40,6 +48,9 @@ function buildFilterUrl(params: {
   }
   if (params.sort && params.sort !== "latest") {
     sp.set("sort", params.sort);
+  }
+  if (params.page && params.page > 1) {
+    sp.set("page", String(params.page));
   }
   const qs = sp.toString();
   return qs ? `/?${qs}` : "/";
@@ -54,21 +65,43 @@ async function ForumFeedContent({
   const activeCategory = sp.category || "all";
   const query = sp.q?.trim() || "";
   const sort = sp.sort === "popular" ? "popular" : "latest";
+  const parsedPage = Number(sp.page);
+  const currentPage = Number.isFinite(parsedPage)
+    ? Math.max(1, Math.floor(parsedPage))
+    : 1;
 
-  const [{ user }, categories, stats] = await Promise.all([
+  const [{ user }, categories, stats, activeMembers] = await Promise.all([
     getCurrentUserWithProfile(),
-    getCategories(),
+    getCategoriesWithCounts(),
     getCommunityStats(),
+    getActiveMembers(5),
   ]);
 
-  const { posts, error } = await getPosts({
+  const {
+    posts,
+    totalCount,
+    page: resolvedPage,
+    totalPages,
+    error,
+  } = await getPosts({
     categorySlug: activeCategory,
     query,
     sort,
+    page: currentPage,
+    pageSize: PAGE_SIZE,
     currentUserId: user?.id ?? null,
   });
 
   const configured = isSupabaseConfigured();
+  const totalCategoryPosts =
+    categories.length > 0
+      ? categories.reduce((sum, cat) => sum + cat.postCount, 0)
+      : stats.postCount;
+  const paginationSearchParams: Record<string, string | undefined> = {
+    category: activeCategory !== "all" ? activeCategory : undefined,
+    q: query || undefined,
+    sort: sort !== "latest" ? sort : undefined,
+  };
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
@@ -131,25 +164,43 @@ async function ForumFeedContent({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={buildFilterUrl({ category: "all", q: query, sort })}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
               activeCategory === "all"
                 ? "bg-indigo-600 text-white shadow-xs"
                 : "border border-zinc-200 bg-white text-zinc-700 hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
             }`}
           >
-            全部版块
+            <span>全部版块</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                activeCategory === "all"
+                  ? "bg-white/20 text-white"
+                  : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+              }`}
+            >
+              {totalCategoryPosts}
+            </span>
           </Link>
           {categories.map((cat) => (
             <Link
               key={cat.id}
               href={buildFilterUrl({ category: cat.slug, q: query, sort })}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                 activeCategory === cat.slug
                   ? "bg-indigo-600 text-white shadow-xs"
                   : "border border-zinc-200 bg-white text-zinc-700 hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
               }`}
             >
-              {cat.name}
+              <span>{cat.name}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                  activeCategory === cat.slug
+                    ? "bg-white/20 text-white"
+                    : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                }`}
+              >
+                {cat.postCount}
+              </span>
             </Link>
           ))}
         </div>
@@ -170,39 +221,55 @@ async function ForumFeedContent({
         )}
 
         {/* 帖子列表 */}
-        {!error && posts.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/50">
-            <p className="text-base font-medium text-zinc-900 dark:text-zinc-100">
-              {query ? `没有找到包含「${query}」的帖子` : "这个版块还没有帖子"}
-            </p>
-            <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-              成为第一位发起讨论的成员吧！
-            </p>
-            <div className="mt-5 flex justify-center gap-3">
-              {query && (
+        {!error &&
+          (posts.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/50">
+              <p className="text-base font-medium text-zinc-900 dark:text-zinc-100">
+                {query ? `没有找到包含「${query}」的帖子` : "这个版块还没有帖子"}
+              </p>
+              <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
+                成为第一位发起讨论的成员吧！
+              </p>
+              <div className="mt-5 flex justify-center gap-3">
+                {query && (
+                  <Link
+                    href="/"
+                    className="rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300"
+                  >
+                    清除搜索条件
+                  </Link>
+                )}
                 <Link
-                  href="/"
-                  className="rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300"
+                  href="/posts/new"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
                 >
-                  清除搜索条件
+                  <PenSquare className="h-4 w-4" />
+                  发布第一篇帖子
                 </Link>
-              )}
-              <Link
-                href="/posts/new"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-              >
-                <PenSquare className="h-4 w-4" />
-                发布第一篇帖子
-              </Link>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            {posts.map((post) => (
-              <PostCard key={post.id} post={post} />
-            ))}
-          </div>
-        )}
+          ) : (
+            <div className="space-y-4">
+              <div className="space-y-3.5">
+                {posts.map((post) => (
+                  <PostCard key={post.id} post={post} />
+                ))}
+              </div>
+
+              {totalPages > 1 ? (
+                <Pagination
+                  currentPage={resolvedPage}
+                  totalPages={totalPages}
+                  totalCount={totalCount}
+                  searchParams={paginationSearchParams}
+                />
+              ) : (
+                <p className="pt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                  共 {totalCount} 篇帖子
+                </p>
+              )}
+            </div>
+          ))}
       </div>
 
       {/* 右侧边栏 */}
@@ -261,6 +328,49 @@ async function ForumFeedContent({
               </dd>
             </div>
           </dl>
+        </div>
+
+        {/* 活跃成员 */}
+        <div className="rounded-2xl border border-zinc-200/90 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900/80">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+            <Award className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+            活跃成员
+          </h2>
+          {activeMembers.length === 0 ? (
+            <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+              暂无社区成员，成为第一位加入的开发者吧。
+            </p>
+          ) : (
+            <ul className="mt-3.5 space-y-2.5">
+              {activeMembers.map((member) => (
+                <li key={member.id}>
+                  <Link
+                    href={`/users/${member.username}`}
+                    className="group flex items-center justify-between gap-2.5 rounded-xl p-1.5 -mx-1.5 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar
+                        name={member.display_name}
+                        color={member.avatar_color}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-zinc-900 transition group-hover:text-indigo-600 dark:text-zinc-100 dark:group-hover:text-indigo-400">
+                          {member.display_name}
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {member.bio || `@${member.username}`}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      {member.postCount} 帖
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* 技术栈与学习状态 */}

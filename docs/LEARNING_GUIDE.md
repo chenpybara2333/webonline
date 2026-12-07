@@ -58,3 +58,28 @@
    - Vercel 会自动为这个 PR 生成一个独立的 **Preview URL**；
    - 验证没问题后再把 PR 合并进 `main`，线上自动更新。
 3. 在 Vercel Dashboard 的 **Logs / Runtime Logs** 中查看 Server Actions 执行日志，学会线上排错。
+
+---
+
+## 第 6 课：Supabase Realtime 与安全 Markdown 渲染
+
+Phase 2 引入了现代社区最常见的两项实战能力：**实时评论推送**与**安全的 Markdown 渲染**。建议对照以下源码理解设计思路：
+
+### 1. Supabase Realtime（Postgres Changes）如何实时同步评论？
+- **数据库侧**（`supabase/migrations/0002_realtime_and_indexes.sql`）：
+  - 使用幂等的 `do $$ ... exception when duplicate_object ... end $$;` 将 `public.comments` 加入 `supabase_realtime` Publication，并设置 `REPLICA IDENTITY FULL`（保证删除评论时也能带上 `post_id` 供过滤器匹配）。
+- **浏览器侧**（`src/components/RealtimeCommentsListener.tsx`）：
+  - 通过 `createSupabaseBrowserClient()` 建立 WebSocket 频道，订阅 `postgres_changes` 并设置 `filter: post_id=eq.${postId}`，只接收当前帖子的变更。
+  - 收到远程事件后调用 `router.refresh()` 让 Next.js 刷新当前 Server Component 数据；组件卸载时务必调用 `supabase.removeChannel(channel)` 释放连接。
+  - **安全边界**：Realtime 同样受 PostgreSQL RLS 的 `SELECT` 策略约束，不会把无权访问的行推送到客户端。
+
+### 2. 零依赖 XSS 安全 Markdown 渲染
+- 打开 `src/components/MarkdownContent.tsx`：
+  - **绝不使用 `dangerouslySetInnerHTML`**：直接把标题、粗斜体、行内代码、代码块、引用块、列表和链接解析为 React 元素树，依托 React 原生文本转义杜绝 `<script>` 与 HTML 属性注入。
+  - **链接协议白名单**：仅放行 `http://`、`https://` 和站内相对路径 `/`，自动拦截 `javascript:`、`data:` 等危险伪协议。
+- 打开 `src/components/PostForm.tsx` 与 `src/components/CommentSection.tsx`，观察编辑器快捷工具栏、实时预览与 `@username` 引用回复如何复用同一个 `<MarkdownContent />` 组件。
+
+### 动手实验
+1. 在 Supabase SQL Editor 执行 `supabase/migrations/0002_realtime_and_indexes.sql`。
+2. 同时用两个浏览器窗口打开同一篇帖子详情页，确认评论区标题旁出现「实时同步」状态指示。
+3. 在窗口 A 发布一条包含代码块和引用语法的 Markdown 评论，观察窗口 B 无需手动刷新即自动渲染新评论，并尝试点击顶部太阳/月亮图标验证明暗主题无闪烁切换。

@@ -25,6 +25,28 @@ export interface Category {
   sort_order: number;
 }
 
+export interface CategoryWithCount extends Category {
+  postCount: number;
+}
+
+export interface PaginatedPostsResult {
+  posts: ForumPost[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  error: string | null;
+}
+
+export interface ActiveMember {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_color: AvatarColor | string;
+  bio: string;
+  postCount: number;
+}
+
 export interface ForumPost {
   id: string;
   title: string;

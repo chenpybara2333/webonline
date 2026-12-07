@@ -24,12 +24,18 @@ export const metadata: Metadata = {
     "基于 Next.js 16、Supabase Auth & PostgreSQL (RLS) 和 Vercel 构建的全栈社区论坛学习原型。",
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("webonline-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="zh-CN"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col bg-slate-50 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50">
         <DemoModeBanner />
         <Navbar />

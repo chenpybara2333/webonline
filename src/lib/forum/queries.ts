@@ -9,9 +9,12 @@ import {
   DEMO_STATS,
 } from "./demo-data";
 import type {
+  ActiveMember,
   Category,
+  CategoryWithCount,
   CommunityStats,
   ForumPost,
+  PaginatedPostsResult,
   PostComment,
   Profile,
   SetupDiagnostics,
@@ -21,6 +24,17 @@ import type {
 function unwrapOne<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+function extractRelationCount(
+  rel:
+    | { count?: number | null }
+    | { count?: number | null }[]
+    | null
+    | undefined
+): number {
+  const first = unwrapOne(rel);
+  return typeof first?.count === "number" ? first.count : 0;
 }
 
 export async function getCurrentUserWithProfile(): Promise<{
@@ -98,11 +112,75 @@ export async function getCategories(): Promise<Category[]> {
   return data as Category[];
 }
 
+interface RawCategoryWithCountRow extends Category {
+  posts: { count?: number | null }[] | { count?: number | null } | null;
+}
+
+export async function getCategoriesWithCounts(): Promise<CategoryWithCount[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    const countByCategory = new Map<number, number>();
+    for (const post of DEMO_POSTS) {
+      countByCategory.set(
+        post.category_id,
+        (countByCategory.get(post.category_id) ?? 0) + 1
+      );
+    }
+    return DEMO_CATEGORIES.map((category) => ({
+      ...category,
+      postCount: countByCategory.get(category.id) ?? 0,
+    }));
+  }
+
+  const { data, error } = await supabase
+    .from("categories")
+    .select("id, slug, name, description, sort_order, posts(count)")
+    .order("sort_order", { ascending: true });
+
+  if (!error && data) {
+    return (data as unknown as RawCategoryWithCountRow[]).map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      description: row.description,
+      sort_order: row.sort_order,
+      postCount: extractRelationCount(row.posts),
+    }));
+  }
+
+  const [categoriesRes, postsRes] = await Promise.all([
+    supabase
+      .from("categories")
+      .select("id, slug, name, description, sort_order")
+      .order("sort_order", { ascending: true }),
+    supabase.from("posts").select("category_id"),
+  ]);
+
+  if (categoriesRes.error || !categoriesRes.data) {
+    return [];
+  }
+
+  const countByCategory = new Map<number, number>();
+  for (const row of (postsRes.data ?? []) as { category_id: number }[]) {
+    countByCategory.set(
+      row.category_id,
+      (countByCategory.get(row.category_id) ?? 0) + 1
+    );
+  }
+
+  return (categoriesRes.data as Category[]).map((category) => ({
+    ...category,
+    postCount: countByCategory.get(category.id) ?? 0,
+  }));
+}
+
 export interface ListPostsOptions {
   categorySlug?: string;
   query?: string;
   sort?: "latest" | "popular";
   currentUserId?: string | null;
+  page?: number;
+  pageSize?: number;
 }
 
 interface RawPostRow {
@@ -163,11 +241,35 @@ function mapRawPost(row: RawPostRow, currentUserId?: string | null): ForumPost {
   };
 }
 
-export async function getPosts(options: ListPostsOptions = {}): Promise<{
-  posts: ForumPost[];
-  error: string | null;
-}> {
-  const { categorySlug, query, sort = "latest", currentUserId } = options;
+const POST_SELECT_FIELDS = `
+  id,
+  title,
+  content,
+  is_pinned,
+  created_at,
+  updated_at,
+  author_id,
+  category_id,
+  author:profiles!posts_author_id_fkey(id, username, display_name, avatar_color, role),
+  category:categories!posts_category_id_fkey(id, slug, name),
+  comments(id),
+  post_likes(user_id)
+`;
+
+export async function getPosts(
+  options: ListPostsOptions = {}
+): Promise<PaginatedPostsResult> {
+  const {
+    categorySlug,
+    query,
+    sort = "latest",
+    currentUserId,
+    page = 1,
+    pageSize: rawPageSize = 10,
+  } = options;
+  const pageSize = Math.min(50, Math.max(1, Math.floor(rawPageSize || 10)));
+  const requestedPage = Math.max(1, Math.floor(page || 1));
+
   const supabase = await createSupabaseServerClient();
 
   if (!supabase) {
@@ -190,8 +292,27 @@ export async function getPosts(options: ListPostsOptions = {}): Promise<{
           b.likeCount - a.likeCount ||
           new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
+    } else {
+      posts.sort(
+        (a, b) =>
+          Number(b.is_pinned) - Number(a.is_pinned) ||
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
     }
-    return { posts, error: null };
+
+    const totalCount = posts.length;
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    const safePage = Math.min(requestedPage, totalPages);
+    const start = (safePage - 1) * pageSize;
+
+    return {
+      posts: posts.slice(start, start + pageSize),
+      totalCount,
+      page: safePage,
+      pageSize,
+      totalPages,
+      error: null,
+    };
   }
 
   let categoryIdFilter: number | null = null;
@@ -202,40 +323,138 @@ export async function getPosts(options: ListPostsOptions = {}): Promise<{
       .eq("slug", categorySlug)
       .maybeSingle<{ id: number }>();
     if (!cat) {
-      return { posts: [], error: null };
+      return {
+        posts: [],
+        totalCount: 0,
+        page: 1,
+        pageSize,
+        totalPages: 1,
+        error: null,
+      };
     }
     categoryIdFilter = cat.id;
   }
 
+  const safeTerm = query?.trim()
+    ? query.trim().replace(/[,%()]/g, " ").trim()
+    : "";
+
+  if (sort === "popular") {
+    let popularQuery = supabase
+      .from("posts")
+      .select(POST_SELECT_FIELDS, { count: "exact" })
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    if (categoryIdFilter !== null) {
+      popularQuery = popularQuery.eq("category_id", categoryIdFilter);
+    }
+
+    if (safeTerm) {
+      popularQuery = popularQuery.or(
+        `title.ilike.%${safeTerm}%,content.ilike.%${safeTerm}%`
+      );
+    }
+
+    const { data, count, error } = await popularQuery;
+
+    if (error) {
+      return {
+        posts: [],
+        totalCount: 0,
+        page: 1,
+        pageSize,
+        totalPages: 1,
+        error: error.message,
+      };
+    }
+
+    const mapped = ((data ?? []) as unknown as RawPostRow[]).map((row) =>
+      mapRawPost(row, currentUserId)
+    );
+
+    mapped.sort(
+      (a, b) =>
+        Number(b.is_pinned) - Number(a.is_pinned) ||
+        b.likeCount - a.likeCount ||
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+
+    const totalCount = count ?? mapped.length;
+    const totalPages = Math.max(1, Math.ceil(mapped.length / pageSize));
+    const safePage = Math.min(requestedPage, totalPages);
+    const start = (safePage - 1) * pageSize;
+
+    return {
+      posts: mapped.slice(start, start + pageSize),
+      totalCount,
+      page: safePage,
+      pageSize,
+      totalPages,
+      error: null,
+    };
+  }
+
+  let countQuery = supabase
+    .from("posts")
+    .select("id", { count: "exact", head: true });
+
+  if (categoryIdFilter !== null) {
+    countQuery = countQuery.eq("category_id", categoryIdFilter);
+  }
+
+  if (safeTerm) {
+    countQuery = countQuery.or(
+      `title.ilike.%${safeTerm}%,content.ilike.%${safeTerm}%`
+    );
+  }
+
+  const { count, error: countError } = await countQuery;
+
+  if (countError) {
+    return {
+      posts: [],
+      totalCount: 0,
+      page: 1,
+      pageSize,
+      totalPages: 1,
+      error: countError.message,
+    };
+  }
+
+  const totalCount = count ?? 0;
+  if (totalCount === 0) {
+    return {
+      posts: [],
+      totalCount: 0,
+      page: 1,
+      pageSize,
+      totalPages: 1,
+      error: null,
+    };
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(requestedPage, totalPages);
+  const from = (safePage - 1) * pageSize;
+  const to = from + pageSize - 1;
+
   let dbQuery = supabase
     .from("posts")
-    .select(
-      `
-      id,
-      title,
-      content,
-      is_pinned,
-      created_at,
-      updated_at,
-      author_id,
-      category_id,
-      author:profiles!posts_author_id_fkey(id, username, display_name, avatar_color, role),
-      category:categories!posts_category_id_fkey(id, slug, name),
-      comments(id),
-      post_likes(user_id)
-      `
-    )
+    .select(POST_SELECT_FIELDS)
     .order("is_pinned", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(50);
+    .range(from, to);
 
   if (categoryIdFilter !== null) {
     dbQuery = dbQuery.eq("category_id", categoryIdFilter);
   }
 
-  if (query?.trim()) {
-    const safeTerm = query.trim().replace(/[,%]/g, " ");
-    dbQuery = dbQuery.or(`title.ilike.%${safeTerm}%,content.ilike.%${safeTerm}%`);
+  if (safeTerm) {
+    dbQuery = dbQuery.or(
+      `title.ilike.%${safeTerm}%,content.ilike.%${safeTerm}%`
+    );
   }
 
   const { data, error } = await dbQuery;
@@ -243,6 +462,10 @@ export async function getPosts(options: ListPostsOptions = {}): Promise<{
   if (error) {
     return {
       posts: [],
+      totalCount: 0,
+      page: 1,
+      pageSize,
+      totalPages: 1,
       error: error.message,
     };
   }
@@ -251,17 +474,17 @@ export async function getPosts(options: ListPostsOptions = {}): Promise<{
     mapRawPost(row, currentUserId)
   );
 
-  if (sort === "popular") {
-    mapped.sort(
-      (a, b) =>
-        Number(b.is_pinned) - Number(a.is_pinned) ||
-        b.likeCount - a.likeCount ||
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
-  }
-
-  return { posts: mapped, error: null };
+  return {
+    posts: mapped,
+    totalCount,
+    page: safePage,
+    pageSize,
+    totalPages,
+    error: null,
+  };
 }
+
+export const getPaginatedPosts = getPosts;
 
 interface RawCommentRow {
   id: string;
@@ -428,6 +651,124 @@ export async function getCommunityStats(): Promise<CommunityStats> {
     commentCount: commentsRes.count ?? 0,
     memberCount: profilesRes.count ?? 0,
   };
+}
+
+interface RawActiveMemberRow {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_color: string;
+  bio: string;
+  created_at: string;
+  posts: { count?: number | null }[] | { count?: number | null } | null;
+}
+
+export async function getActiveMembers(limit = 5): Promise<ActiveMember[]> {
+  const safeLimit = Math.min(20, Math.max(1, Math.floor(limit || 5)));
+  const supabase = await createSupabaseServerClient();
+
+  if (!supabase) {
+    const countByAuthor = new Map<string, number>();
+    for (const post of DEMO_POSTS) {
+      countByAuthor.set(
+        post.author_id,
+        (countByAuthor.get(post.author_id) ?? 0) + 1
+      );
+    }
+
+    return [...DEMO_PROFILES]
+      .map((profile) => ({
+        member: {
+          id: profile.id,
+          username: profile.username,
+          display_name: profile.display_name,
+          avatar_color: profile.avatar_color,
+          bio: profile.bio,
+          postCount: countByAuthor.get(profile.id) ?? 0,
+        },
+        createdAt: new Date(profile.created_at).getTime(),
+      }))
+      .sort(
+        (a, b) =>
+          b.member.postCount - a.member.postCount || b.createdAt - a.createdAt
+      )
+      .slice(0, safeLimit)
+      .map((entry) => entry.member);
+  }
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(
+      "id, username, display_name, avatar_color, bio, created_at, posts!posts_author_id_fkey(count)"
+    )
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (!error && data) {
+    return (data as unknown as RawActiveMemberRow[])
+      .map((row) => ({
+        member: {
+          id: row.id,
+          username: row.username,
+          display_name: row.display_name,
+          avatar_color: row.avatar_color,
+          bio: row.bio,
+          postCount: extractRelationCount(row.posts),
+        },
+        createdAt: new Date(row.created_at).getTime(),
+      }))
+      .sort(
+        (a, b) =>
+          b.member.postCount - a.member.postCount || b.createdAt - a.createdAt
+      )
+      .slice(0, safeLimit)
+      .map((entry) => entry.member);
+  }
+
+  const [profilesRes, postsRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, username, display_name, avatar_color, bio, created_at")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase.from("posts").select("author_id"),
+  ]);
+
+  if (profilesRes.error || !profilesRes.data) {
+    return [];
+  }
+
+  const countByAuthor = new Map<string, number>();
+  for (const row of (postsRes.data ?? []) as { author_id: string }[]) {
+    countByAuthor.set(
+      row.author_id,
+      (countByAuthor.get(row.author_id) ?? 0) + 1
+    );
+  }
+
+  return (
+    profilesRes.data as Pick<
+      Profile,
+      "id" | "username" | "display_name" | "avatar_color" | "bio" | "created_at"
+    >[]
+  )
+    .map((profile) => ({
+      member: {
+        id: profile.id,
+        username: profile.username,
+        display_name: profile.display_name,
+        avatar_color: profile.avatar_color,
+        bio: profile.bio,
+        postCount: countByAuthor.get(profile.id) ?? 0,
+      },
+      createdAt: new Date(profile.created_at).getTime(),
+    }))
+    .sort(
+      (a, b) =>
+        b.member.postCount - a.member.postCount || b.createdAt - a.createdAt
+    )
+    .slice(0, safeLimit)
+    .map((entry) => entry.member);
 }
 
 export async function runSetupDiagnostics(): Promise<SetupDiagnostics> {
