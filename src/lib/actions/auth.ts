@@ -1,10 +1,30 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getSiteUrl } from "@/lib/supabase/config";
+
+async function resolveRequestOrigin(): Promise<string> {
+  const headerStore = await headers();
+  const origin = headerStore.get("origin");
+  if (origin && /^https?:\/\//.test(origin)) {
+    return origin.replace(/\/+$/, "");
+  }
+  const forwardedHost = headerStore.get("x-forwarded-host");
+  const host = forwardedHost ?? headerStore.get("host");
+  if (host) {
+    const proto =
+      headerStore.get("x-forwarded-proto") ??
+      (host.startsWith("localhost") || host.startsWith("127.0.0.1")
+        ? "http"
+        : "https");
+    return `${proto}://${host}`.replace(/\/+$/, "");
+  }
+  return getSiteUrl();
+}
 
 export interface AuthActionState {
   error?: string;
@@ -80,11 +100,13 @@ export async function signUpAction(
     return { error: "该用户名已被注册，请换一个用户名。" };
   }
 
+  const origin = await resolveRequestOrigin();
+
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      emailRedirectTo: `${getSiteUrl()}/auth/callback`,
+      emailRedirectTo: `${origin}/auth/callback`,
       data: {
         username: username.toLowerCase(),
         display_name: displayName,
